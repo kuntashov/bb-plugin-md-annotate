@@ -49,6 +49,11 @@ jobs:
           }
           JS
           npm run check:package --if-present
+          # Preserve the package’s ignore rules and include the compiled plugin.
+          if [ ! -f .npmignore ]; then
+            if [ -f .gitignore ]; then cp .gitignore .npmignore; else touch .npmignore; fi
+          fi
+          printf '\n!dist/\n!dist/**\n' >> .npmignore
           mkdir -p "$RUNNER_TEMP/release"
           npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/release"
           cd "$RUNNER_TEMP/release"
