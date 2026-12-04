@@ -1,10 +1,10 @@
 {
   "name": "bb-plugin-md-annotate",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "engines": {
-    "bb": ">=0.35",
-    "bbPluginSdk": ">=0.4.16 <1"
+    "bb": ">=0.51.0",
+    "bbPluginSdk": ">=0.6.216 <0.7"
   },
   "bb": {
     "name": "MD Annotate",
