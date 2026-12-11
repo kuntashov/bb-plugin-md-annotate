@@ -1,0 +1,67 @@
+name: Build for BB 0.52.0
+
+on:
+  push:
+    branches: [release/bb-0.52.0]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bb-052-release
+  cancel-in-progress: true
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24.21.0'
+      - name: Install locked dependencies
+        working-directory: .
+        run: npm ci
+      - name: Check types and run tests
+        working-directory: .
+        run: |
+          if node -e 'process.exit(require("./package.json").scripts?.typecheck ? 0 : 1)'; then
+            npm run typecheck
+          else
+            npm run check --if-present
+          fi
+          npm run test --if-present
+      - name: Build plugin with the matching BB release
+        working-directory: .
+        run: npm exec --yes --package=bb-app@0.52.0 -- bb plugin build .
+      - name: Verify the SDK metadata and package
+        working-directory: .
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { readFileSync } from 'node:fs';
+          const manifest = JSON.parse(readFileSync('package.json', 'utf8'));
+          for (const kind of ['server', 'app', 'host']) {
+            if (!manifest.bb[kind]) continue;
+            const metadata = JSON.parse(readFileSync(`dist/${kind}.meta.json`, 'utf8'));
+            assert.equal(metadata.sdkVersion, '0.6.255', `${kind} SDK`);
+            assert.equal(metadata.pluginVersion, manifest.version, `${kind} plugin version`);
+          }
+          JS
+          npm run check:package --if-present
+          # Preserve the package’s ignore rules and include the compiled plugin.
+          if [ ! -f .npmignore ]; then
+            if [ -f .gitignore ]; then cp .gitignore .npmignore; else touch .npmignore; fi
+          fi
+          printf '\n!dist/\n!dist/**\n' >> .npmignore
+          mkdir -p "$RUNNER_TEMP/release"
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/release"
+          cd "$RUNNER_TEMP/release"
+          sha256sum ./*.tgz > SHA256SUMS
+      - uses: actions/upload-artifact@v6
+        with:
+          name: bb-052-release
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
