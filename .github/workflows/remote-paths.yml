@@ -1,0 +1,52 @@
+name: Check remote paths
+on:
+  push:
+    branches: [ci/remote-windows-paths]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        bb: ['0.35.1', '0.52.0']
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 68cf43beae83f423c418685d5394fd2886ffaf40
+          persist-credentials: false
+      - name: Check out the BB 0.52 compatibility changes
+        if: matrix.bb == '0.52.0'
+        uses: actions/checkout@v6
+        with:
+          ref: ba43b63823d9bfa1538567b789cb3414ab0b5526
+          path: compatibility
+          persist-credentials: false
+      - name: Apply the same fix to the BB 0.52 source
+        if: matrix.bb == '0.52.0'
+        run: |
+          cp src/resolve.ts compatibility/src/
+          cp tests/resolve.test.ts compatibility/tests/
+          echo "PLUGIN_DIR=compatibility" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24.21.0'
+      - name: Typecheck, test and build
+        run: |
+          cd "${PLUGIN_DIR:-.}"
+          npm ci
+          npm run typecheck
+          npm test
+          npm exec --yes --package=bb-app@${{ matrix.bb }} -- bb plugin build .
+          test -s dist/server.js
+          test -s dist/app.js
+          cp .gitignore .npmignore
+          printf '\n!dist/\n!dist/**\n' >> .npmignore
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: md-annotate-bb-${{ matrix.bb }}-remote-paths
+          path: ${{ runner.temp }}/*.tgz
+          if-no-files-found: error
