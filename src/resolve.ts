@@ -38,6 +38,7 @@ interface SdkLike {
     get(args: { environmentId: string }): Promise<{ hostId: string; path: string | null }>;
   };
   threads: {
+    storageLocation(args: { threadId: string }): Promise<{ hostId: string; storageRootPath: string }>;
     get(args: { threadId: string }): Promise<{ environmentId: string | null }>;
   };
   files: {
@@ -49,18 +50,38 @@ interface SdkLike {
   };
 }
 
-/**
- * Turn a fileOpener source + path into a resolved file. Throws with a
- * user-facing message when the source can't be resolved (thread-storage
- * files, missing environments).
- */
+const storagePrefix = "thread-storage:";
+
+export function isStorageKey(key: string): boolean {
+  return key.startsWith(storagePrefix);
+}
+
+async function resolveStorage(
+  sdk: SdkLike, threadId: string | null, filePath: string, projectId: string | null,
+): Promise<ResolvedFile> {
+  if (!threadId?.trim()) throw new Error("Missing thread storage owner.");
+  const parts = filePath.split(/[\\/]/);
+  if (parts.some(part => !part || part === "." || part === ".." || /[:\0]/.test(part))) {
+    throw new Error("Invalid relative thread storage path.");
+  }
+  const { hostId, storageRootPath: rootPath } = await sdk.threads.storageLocation({ threadId });
+  const paths = pathFor(rootPath);
+  if (!hostId || !paths.isAbsolute(rootPath)) throw new Error("Thread storage is unavailable.");
+  const displayPath = parts.join("/");
+  return {
+    hostId, rootPath, displayPath, projectId,
+    absPath: paths.join(rootPath, displayPath),
+    fileKey: storagePrefix + JSON.stringify([threadId, displayPath]),
+  };
+}
+
 export async function resolveSource(
   sdk: SdkLike,
   source: AnnotateSource,
   filePath: string,
 ): Promise<ResolvedFile> {
   if (source.kind === "thread-storage") {
-    throw new Error("Thread-storage files are not supported by MD Annotate yet — open a workspace or host file.");
+    return resolveStorage(sdk, source.threadId, filePath, source.projectId);
   }
   if (source.kind === "workspace") {
     if (!source.environmentId) {
@@ -111,6 +132,13 @@ export async function readResolved(sdk: SdkLike, r: ResolvedFile): Promise<strin
 
 /** Re-derive a resolved file from a stored fileKey (for queue operations). */
 export async function resolveFileKey(sdk: SdkLike, fileKey: string): Promise<ResolvedFile> {
+  if (isStorageKey(fileKey)) {
+    const parts: unknown = JSON.parse(fileKey.slice(storagePrefix.length));
+    if (!Array.isArray(parts) || parts.length !== 2 || !parts.every(part => typeof part === "string")) {
+      throw new Error("Invalid thread storage document key.");
+    }
+    return resolveStorage(sdk, parts[0], parts[1], null);
+  }
   const { hostId, absPath } = fileKeyParts(fileKey);
   return { hostId, absPath, rootPath: undefined, fileKey, displayPath: absPath, projectId: null };
 }

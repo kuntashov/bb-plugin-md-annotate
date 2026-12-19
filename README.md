@@ -64,4 +64,4 @@ bb plugin dev            # watch + reload loop (run where the bb server can see 
 - Annotations live in the plugin's SQLite DB (keyed by file path), not in
   the file — the workspace stays clean, but annotations don't travel with a
   file if it moves.
-- Workspace and host files are annotatable; thread-storage files aren't yet.
+- Workspace, host and thread-storage files are supported. Thread-storage comments and reviews go to the owning thread, even when opened elsewhere.

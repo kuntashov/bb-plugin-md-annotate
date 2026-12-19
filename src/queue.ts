@@ -11,6 +11,7 @@
  *  - `reply`/`resolve` are blocked when the user added comments after the
  *    agent last read the annotation — the agent would answer stale context.
  */
+import { isStorageKey } from "./resolve.js";
 import type { AnnotationStore } from "./store.js";
 import {
   formatAnnotationBody,
@@ -21,6 +22,8 @@ import {
 import type { Annotation } from "./types.js";
 
 export type QueueOutput = { isError?: boolean; text: string };
+
+const storageError = { isError: true, text: "Cannot read the linked thread storage document." };
 
 export interface QueueDeps {
   store: AnnotationStore;
@@ -41,6 +44,19 @@ function noFilesMessage(): string {
 export class Queue {
   constructor(private deps: QueueDeps) {}
 
+  // Check storage access before exposing saved quotes or changing read state.
+  // An unrelated unavailable document must not block other files.
+  private async refresh(files: { fileKey: string }[]) {
+    const unavailable = new Set<string>();
+    const documents = new Map<string, { content: string; displayPath: string }>();
+    for (const { fileKey } of files) {
+      const fresh = await this.deps.ensureFresh(fileKey);
+      if (fresh) documents.set(fileKey, fresh);
+      else if (isStorageKey(fileKey)) unavailable.add(fileKey);
+    }
+    return { unavailable, documents };
+  }
+
   /** annotations_status — list pending annotations needing a reply. */
   async status(threadId: string): Promise<QueueOutput> {
     const { store } = this.deps;
@@ -48,9 +64,10 @@ export class Queue {
     if (files.length === 0) {
       return { text: "No pending annotations.\n" + noFilesMessage() };
     }
-    for (const { fileKey } of files) await this.deps.ensureFresh(fileKey);
+    const { unavailable } = await this.refresh(files);
 
-    const pending = store.pendingForThread(threadId);
+    const pending = store.pendingForThread(threadId).filter(({ fileKey }) => !unavailable.has(fileKey));
+    if (!pending.length && unavailable.size) return storageError;
     if (pending.length === 0) return { text: "No pending annotations." };
 
     const lines: string[] = [];
@@ -77,9 +94,10 @@ export class Queue {
     if (files.length === 0) {
       return { text: "No pending annotations.\n" + noFilesMessage() };
     }
-    for (const { fileKey } of files) await this.deps.ensureFresh(fileKey);
+    const { unavailable, documents } = await this.refresh(files);
 
     const inProgress = store.inProgressForThread(threadId);
+    if (inProgress.some(({ fileKey }) => unavailable.has(fileKey))) return storageError;
     if (inProgress.length > 0) {
       const stale = inProgress.find(({ fileKey, annotation }) =>
         store.getUnreadUserComments(fileKey, annotation.id).length > 0,
@@ -87,11 +105,11 @@ export class Queue {
       if (stale) {
         // The user added a follow-up while the agent was working — re-show it.
         const { fileKey, annotation } = stale;
+        const fresh = documents.get(fileKey);
         store.markRead(fileKey, annotation.id);
         this.deps.broadcast(fileKey);
         const updated = store.getAnnotation(fileKey, annotation.id)!;
         const remaining = this.countPendingOthers(threadId);
-        const fresh = await this.deps.ensureFresh(fileKey);
         return {
           text:
             formatAnnotationBody(fresh?.displayPath ?? updated.filePath, updated, fresh?.content ?? "") +
@@ -119,16 +137,18 @@ export class Queue {
 
     const pending = store
       .pendingForThread(threadId)
+      .filter(({ fileKey }) => !unavailable.has(fileKey))
       .sort((a, b) => new Date(a.annotation.createdAt).getTime() - new Date(b.annotation.createdAt).getTime());
+    if (!pending.length && unavailable.size) return storageError;
     if (pending.length === 0) return { text: "No pending annotations." };
 
     const next = pending[0];
     const { fileKey, annotation } = next;
+    const fresh = documents.get(fileKey);
     store.setWorking(fileKey, annotation.id, true);
     store.markRead(fileKey, annotation.id);
     this.deps.broadcast(fileKey);
     const updated = store.getAnnotation(fileKey, annotation.id)!;
-    const fresh = await this.deps.ensureFresh(fileKey);
     return {
       text:
         formatAnnotationBody(fresh?.displayPath ?? updated.filePath, updated, fresh?.content ?? "") +
@@ -271,6 +291,7 @@ export class Queue {
       };
     }
     const { fileKey } = found;
+    if (isStorageKey(fileKey) && !(await this.deps.ensureFresh(fileKey))) return storageError;
     this.deps.store.setWorking(fileKey, annotationId, working);
     if (working) this.deps.store.markRead(fileKey, annotationId);
     this.deps.broadcast(fileKey);

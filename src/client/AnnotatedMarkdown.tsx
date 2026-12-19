@@ -470,7 +470,12 @@ function downloadMarkdown(path: string, content: string) {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
-export function AnnotatedMarkdown({ path, source }: PluginFileOpenerProps) {
+export function AnnotatedMarkdown(props: PluginFileOpenerProps) {
+  // Remount for a different document so late RPC responses cannot replace it.
+  return <DocumentPanel key={JSON.stringify([props.path, props.source])} {...props} />;
+}
+
+function DocumentPanel({ path, source }: PluginFileOpenerProps) {
   const rpc = useRpc<typeof rpcContract>();
   const ctx = useBbContext();
   const [state, setState] = useState<FileState | null>(null);
@@ -514,7 +519,7 @@ export function AnnotatedMarkdown({ path, source }: PluginFileOpenerProps) {
   const sourceMemo = useMemo(
     () => ({
       kind: source.kind,
-      threadId: ctx.threadId ?? source.threadId,
+      threadId: source.kind === "thread-storage" ? source.threadId : ctx.threadId ?? source.threadId,
       environmentId: source.environmentId,
       projectId: source.projectId ?? ctx.projectId,
     }),
@@ -522,9 +527,13 @@ export function AnnotatedMarkdown({ path, source }: PluginFileOpenerProps) {
     [sourceKey(source), ctx.threadId, ctx.projectId],
   );
 
+  const loadId = useRef(0);
   const load = useCallback(async () => {
+    const id = ++loadId.current;
     const res = await rpc.call("loadFile", { path, source: sourceMemo });
+    if (id !== loadId.current) return;
     if (!res.ok) {
+      if (sourceMemo.kind === "thread-storage") setState(null);
       setError(res.error ?? "Failed to load file");
       return;
     }

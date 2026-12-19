@@ -181,6 +181,12 @@ export default async function plugin(bb: BbPluginApi) {
   const resolveFile = async (path: string, source: AnnotateSource): Promise<ResolvedFile> =>
     resolveSource(bb.sdk, source, path);
 
+  async function resolveForAction(path: string, source: AnnotateSource) {
+    const resolved = await resolveFile(path, source);
+    if (source.kind === "thread-storage") await readResolved(bb.sdk, resolved);
+    return resolved;
+  }
+
   async function threadTitle(threadId: string): Promise<string> {
     try {
       const t = await bb.sdk.threads.get({ threadId });
@@ -316,7 +322,7 @@ export default async function plugin(bb: BbPluginApi) {
 
     async addComment({ path, source, annotationId, text, kind }) {
       try {
-        const resolved = await resolveFile(path, source);
+        const resolved = await resolveForAction(path, source);
         const existing = store.getAnnotation(resolved.fileKey, annotationId);
         if (!existing) return { ok: false, error: "Annotation not found" };
         // A user reply reopens a resolved thread.
@@ -339,7 +345,7 @@ export default async function plugin(bb: BbPluginApi) {
 
     async updateAnnotation({ path, source, annotationId, status, working }) {
       try {
-        const resolved = await resolveFile(path, source);
+        const resolved = await resolveForAction(path, source);
         if (status !== undefined) {
           store.updateStatus(resolved.fileKey, annotationId, status);
         }
@@ -357,7 +363,7 @@ export default async function plugin(bb: BbPluginApi) {
 
     async deleteAnnotation({ path, source, annotationId }) {
       try {
-        const resolved = await resolveFile(path, source);
+        const resolved = await resolveForAction(path, source);
         const ok = store.softDelete(resolved.fileKey, annotationId);
         if (!ok) return { ok: false, error: "Annotation not found" };
         broadcast(resolved.fileKey);
@@ -371,7 +377,7 @@ export default async function plugin(bb: BbPluginApi) {
       try {
         if (!source.threadId) return { ok: false, sent: false, error: DOCUMENT_REVIEW_NEEDS_THREAD };
         const panelThreadId = source.threadId;
-        const resolved = await resolveFile(path, source);
+        const resolved = await resolveForAction(path, source);
         const thread: DocumentReviewThreadView = {
           async status() {
             const current = await bb.sdk.threads.get({ threadId: panelThreadId });
@@ -408,7 +414,7 @@ export default async function plugin(bb: BbPluginApi) {
           {
             panelThreadId,
             fileKey: resolved.fileKey,
-            displayPath: resolved.displayPath,
+            displayPath: source.kind === "thread-storage" ? `thread-storage/${source.threadId}/${resolved.displayPath}` : resolved.displayPath,
           },
           async (message) => {
             try {

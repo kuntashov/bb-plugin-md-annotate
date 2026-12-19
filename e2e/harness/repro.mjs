@@ -616,6 +616,23 @@ await checkNoOverlap("final layout");
 }
 
 await page.screenshot({ path: fileURLToPath(new URL("./repro-final.png", import.meta.url)), fullPage: false });
+await page.reload();
+await marks.first().waitFor();
+await page.evaluate(() => {
+  window.__mock.delayMs = 400;
+  window.openStorage("thr_slow");
+});
+await page.waitForFunction(() => window.__mock.callLog.some(c => c.args.path === "same.md"));
+await page.evaluate(() => {
+  window.__mock.delayMs = 0;
+  window.openStorage("thr_owner");
+});
+await page.getByText("Document thr_owner", { exact: true }).waitFor({ timeout: 3000 });
+await page.waitForTimeout(500);
+check(await page.getByText("Document thr_owner", { exact: true }).isVisible(), "late storage load cannot replace current owner");
+await review.click({ timeout: 3000 });
+check(await page.evaluate(() => window.__mock.callLog.some(c =>
+  c.method === "reviewAnnotations" && c.args.source.threadId === "thr_owner")), "review targets storage owner");
 await browser.close();
 server.close();
 if (failed) {

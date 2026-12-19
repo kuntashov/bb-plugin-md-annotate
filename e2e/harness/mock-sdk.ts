@@ -179,6 +179,10 @@ const rpc = {
       case "reviewAnnotations":
         return { ok: true, sent: true };
       case "loadFile":
+        if (args.source.kind === "thread-storage") {
+          const owner = args.source.threadId;
+          return { ...state(), fileKey: owner, rawMarkdown: "# Document " + owner };
+        }
         return state();
       case "createAnnotation": {
         const a = {

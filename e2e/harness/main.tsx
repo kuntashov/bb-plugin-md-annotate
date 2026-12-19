@@ -9,3 +9,10 @@ root.render(
     source={{ kind: "workspace", threadId: "thr_demo", environmentId: null, projectId: "proj_demo" } as any}
   />,
 );
+
+(window as any).openStorage = (threadId: string) => root.render(
+  <AnnotatedMarkdown
+    path="same.md"
+    source={{ kind: "thread-storage", threadId, environmentId: null, projectId: null }}
+  />,
+);

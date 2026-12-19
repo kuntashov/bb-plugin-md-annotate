@@ -12112,6 +12112,7 @@ interface ThreadsArea {
     timeline(args: ThreadTimelineArgs): Promise<ThreadTimelineResult>;
     timelineTurnSummaryDetails(args: ThreadTimelineTurnSummaryDetailsArgs): Promise<ThreadTimelineTurnSummaryDetailsResult>;
     storageFiles(args: ThreadStorageFilesArgs): Promise<ThreadStorageFilesResult>;
+    storageLocation(args: ThreadStatusArgs): Promise<{ hostId: string; storageRootPath: string }>;
     storagePaths(args: ThreadStoragePathsArgs): Promise<ThreadStoragePathsResult>;
     unarchive(args: ThreadActionArgs): Promise<ThreadUnarchiveResult>;
     unpin(args: ThreadActionArgs): Promise<ThreadMutationResult>;
