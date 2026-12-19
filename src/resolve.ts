@@ -5,7 +5,6 @@
  */
 import path from "node:path";
 import type { AnnotateSource } from "./types.js";
-import { normalizeLineEndings } from "./store.js";
 
 export interface ResolvedFile {
   hostId: string;
@@ -14,6 +13,15 @@ export interface ResolvedFile {
   fileKey: string;
   displayPath: string;
   projectId: string | null;
+}
+
+// The plugin server and the file host can run different operating systems.
+function pathFor(absolutePath: string) {
+  const isWindows =
+    /^[a-z]:[\\/]/i.test(absolutePath) ||
+    absolutePath.startsWith("\\\\") ||
+    absolutePath.startsWith("//");
+  return isWindows ? path.win32 : path.posix;
 }
 
 export function makeFileKey(hostId: string, absPath: string): string {
@@ -60,7 +68,7 @@ export async function resolveSource(
     }
     const env = await sdk.environments.get({ environmentId: source.environmentId });
     if (!env.path) throw new Error("Cannot resolve this workspace file: environment has no path.");
-    const absPath = path.resolve(env.path, filePath);
+    const absPath = pathFor(env.path).resolve(env.path, filePath);
     return {
       hostId: env.hostId,
       absPath,
@@ -84,7 +92,7 @@ export async function resolveSource(
     }
   }
   if (!hostId) throw new Error("Cannot resolve the host for this file.");
-  const absPath = path.resolve(filePath);
+  const absPath = pathFor(filePath).resolve(filePath);
   return {
     hostId,
     absPath,
@@ -95,10 +103,10 @@ export async function resolveSource(
   };
 }
 
-/** Read a resolved file's current content, normalized to LF. */
+/** Read a resolved file's current content, including original line endings. */
 export async function readResolved(sdk: SdkLike, r: ResolvedFile): Promise<string> {
   const res = await sdk.files.read({ hostId: r.hostId, path: r.absPath, rootPath: r.rootPath });
-  return normalizeLineEndings(res.content);
+  return res.content;
 }
 
 /** Re-derive a resolved file from a stored fileKey (for queue operations). */

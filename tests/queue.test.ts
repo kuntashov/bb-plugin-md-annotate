@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import Database from "better-sqlite3";
-import { AnnotationStore, MIGRATIONS, normalizeLineEndings } from "../src/store.js";
+import { AnnotationStore, MIGRATIONS } from "../src/store.js";
+import { normalizeLineEndings } from "../src/textNormalize.js";
 import { Queue } from "../src/queue.js";
 import { isQuestion } from "../src/format.js";
 
@@ -246,4 +247,27 @@ describe("status and no-pending", () => {
     expect(out.text).toContain("No pending annotations");
     expect(out.text).toContain("No files linked to this thread");
   });
+});
+
+it("keeps an inaccessible storage annotation unread until access returns", async () => {
+  const { store } = makeHarness();
+  const key = 'thread-storage:["thr_1","private.md"]';
+  store.linkFile(key, THREAD, "private.md", null);
+  const a = store.create(key, "private.md", {
+    selectedText: "Title", startOffset: 2, endOffset: 7, contextBefore: "# ",
+    contextAfter: "\n", commentText: "private question", kind: "question",
+  }, THREAD);
+  let accessible = false;
+  const q = new Queue({ store, broadcast: () => {}, ensureFresh: async fileKey =>
+    fileKey === key && !accessible ? null : { content: DOC, displayPath: "private.md" } });
+  for (const result of [await q.status(THREAD), await q.next(THREAD), await q.show(THREAD, a.id),
+    await q.setWorking(THREAD, a.id, true), await q.reply(THREAD, a.id, "reply", false),
+    await q.resolve(THREAD, a.id), await q.setWorking(THREAD, a.id, false)]) {
+    expect(result.isError).toBe(true);
+    expect(result.text).not.toMatch(/Title|private question/);
+  }
+  expect(store.getAnnotation(key, a.id)?.claudeReadAt).toBeUndefined();
+  expect(store.inProgressForThread(THREAD)).toHaveLength(0);
+  accessible = true;
+  expect((await q.next(THREAD)).text).toContain("private question");
 });

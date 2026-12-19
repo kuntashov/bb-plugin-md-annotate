@@ -2,14 +2,14 @@ name: Build for BB 0.52.0
 
 on:
   push:
-    branches: [release/bb-0.52.0]
+    branches: [release/bb-0.52.0, release/md-annotate-0.1.4]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: bb-052-release
+  group: bb-052-release-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -33,6 +33,10 @@ jobs:
             npm run check --if-present
           fi
           npm run test --if-present
+      - name: Test the annotation panel
+        run: |
+          npx playwright install chromium
+          npm run test:highlights
       - name: Build plugin with the matching BB release
         working-directory: .
         run: npm exec --yes --package=bb-app@0.52.0 -- bb plugin build .
