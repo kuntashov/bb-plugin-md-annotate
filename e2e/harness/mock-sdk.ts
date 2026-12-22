@@ -179,6 +179,8 @@ const rpc = {
       case "reviewAnnotations":
         return { ok: true, sent: true };
       case "loadFile":
+        if (args.source.environmentId === "env_demo") return { ...state(), annotations: [],
+          rawMarkdown: "| Before | After |\n|---|---|\n| [![Before](evidence/a.png)](evidence/a.png) | [![After](evidence/b.png)](evidence/b.png) |" };
         if (args.source.kind === "thread-storage") {
           const owner = args.source.threadId;
           return { ...state(), fileKey: owner, rawMarkdown: "# Document " + owner };

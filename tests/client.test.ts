@@ -219,3 +219,36 @@ describe("source map + selection mapping", () => {
     selection.removeAllRanges();
   });
 });
+
+describe("document-relative media", () => {
+  const doc = { path: "notes\\sub\\report.md", source: {
+    kind: "workspace", environmentId: "env_a", threadId: "thr_a", projectId: null,
+  }} as const;
+
+  it("encodes path segments once and preserves the fragment", () => {
+    const target = "../%D0%A4%20A.png#detail";
+    const html = renderMarkdown(`[![A](${target})](${target})`, doc);
+    const expected = "/api/v1/environments/env_a/files/notes/%D0%A4%20A.png#detail";
+    expect(html).toContain(`src="${expected}"`);
+    expect(html).toContain(`href="${expected}"`);
+  });
+
+  it("uses the owner of the storage document", () => {
+    const html = renderMarkdown("![pic](./pic.jpg)", {
+      ...doc, source: { ...doc.source, kind: "thread-storage" },
+    });
+    expect(html).toContain('src="/api/v1/threads/thr_a/thread-storage/files/notes/sub/pic.jpg"');
+  });
+
+  it("does not rewrite external URLs or anchors", () => {
+    const text = "[remote](https://example.org/a.png) ![remote](//example.org/a.png) [local](#here)";
+    expect(renderMarkdown(text, doc)).toBe(renderMarkdown(text));
+  });
+
+  it.each(["../../../other.png", "%2e%2e/%2e%2e/%2e%2e/x.png", "a%2f..%2fother.png"])(
+    "does not route an unsafe target %s through BB", target => {
+      const html = renderMarkdown(`[![a](${target})](${target})`, doc);
+      expect(html).not.toContain('src=');
+      expect(html).not.toContain('href=');
+    });
+});

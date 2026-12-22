@@ -654,7 +654,7 @@ function DocumentPanel({ path, source }: PluginFileOpenerProps) {
   const content = state?.rawMarkdown;
   // Annotation offsets use LF. File actions keep the original line endings.
   const markdown = useMemo(() => normalizeLineEndings(content ?? ""), [content]);
-  const html = useMemo(() => renderMarkdown(markdown), [markdown]);
+  const html = useMemo(() => renderMarkdown(markdown, { path, source: sourceMemo }), [markdown, path, sourceMemo]);
   // Memoized so re-renders (activeId, busy, …) hand React the *same* object.
   // React 19 diffs dangerouslySetInnerHTML by identity, and re-setting
   // innerHTML destroys the highlight <mark>s injected by applyHighlights —

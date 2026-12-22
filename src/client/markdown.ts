@@ -6,6 +6,7 @@
  * targets, footnotes) are kept because selection→offset mapping depends on
  * them.
  */
+import type { AnnotateSource } from "../types.js";
 import MarkdownIt from "markdown-it";
 import type Token from "markdown-it/lib/token.mjs";
 import footnote from "markdown-it-footnote";
@@ -37,6 +38,61 @@ function sourceOffsetPlugin(md: MarkdownIt) {
 
     walk(state.tokens);
   });
+}
+
+interface DocumentLocation {
+  path: string;
+  source: AnnotateSource;
+}
+
+// BB 0.52 file-content routes. Browser-relative URLs would use the thread page.
+function resolveDocumentLinks(tokens: Token[], doc: DocumentLocation) {
+  const { source, path } = doc;
+  let root: string;
+  if (source.kind === "workspace" && source.environmentId) {
+    root = `/api/v1/environments/${encodeURIComponent(source.environmentId)}/files/`;
+  } else if (source.kind === "thread-storage" && source.threadId) {
+    root = `/api/v1/threads/${encodeURIComponent(source.threadId)}/thread-storage/files/`;
+  } else {
+    return;
+  }
+  const directory = path.split(/[\\/]/).slice(0, -1);
+
+  function resolve(target: string): string | null {
+    if (!target || /^(?:[/?#\\]|[a-z][a-z\d+.-]*:)/i.test(target)) return target;
+    const [relative] = target.split(/[?#]/, 1);
+    const parts = [...directory];
+    for (const raw of relative.split("/")) {
+      let segment: string;
+      try {
+        segment = decodeURIComponent(raw);
+      } catch {
+        return null;
+      }
+      if (!segment || segment === ".") continue;
+      if (segment === "..") {
+        if (!parts.length) return null;
+        parts.pop();
+      } else {
+        if (/[/\\\0]/.test(segment)) return null;
+        parts.push(segment);
+      }
+    }
+    if (parts.some(part => part === "." || part === "..")) return null;
+    return root + parts.map(encodeURIComponent).join("/") + target.slice(relative.length);
+  }
+
+  for (const block of tokens) {
+    for (const token of block.children ?? []) {
+      if (token.type !== "image" && token.type !== "link_open") continue;
+      const attr = token.type === "image" ? "src" : "href";
+      const target = token.attrGet(attr);
+      if (!target) continue;
+      const url = resolve(target);
+      if (url === null) token.attrs?.splice(token.attrIndex(attr), 1);
+      else token.attrSet(attr, url);
+    }
+  }
 }
 
 let mdInstance: MarkdownIt | null = null;
@@ -115,9 +171,12 @@ function getMd(): MarkdownIt {
   return mdInstance;
 }
 
-export function renderMarkdown(source: string): string {
+export function renderMarkdown(source: string, doc?: DocumentLocation): string {
   const md = getMd();
-  return md.render(source);
+  const env = {};
+  const tokens = md.parse(source, env);
+  if (doc) resolveDocumentLinks(tokens, doc);
+  return md.renderer.render(tokens, md.options, env);
 }
 
 function escapeAttr(s: string): string {

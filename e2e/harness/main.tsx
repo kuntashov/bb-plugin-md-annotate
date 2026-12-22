@@ -16,3 +16,10 @@ root.render(
     source={{ kind: "thread-storage", threadId, environmentId: null, projectId: null }}
   />,
 );
+
+(window as any).openReport = () => root.render(
+  <AnnotatedMarkdown
+    path=".scratch/report/verification.md"
+    source={{ kind: "workspace", threadId: "thr_demo", environmentId: "env_demo", projectId: null }}
+  />,
+);

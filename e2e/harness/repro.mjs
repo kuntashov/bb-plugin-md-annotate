@@ -633,6 +633,24 @@ check(await page.getByText("Document thr_owner", { exact: true }).isVisible(), "
 await review.click({ timeout: 3000 });
 check(await page.evaluate(() => window.__mock.callLog.some(c =>
   c.method === "reviewAnnotations" && c.args.source.threadId === "thr_owner")), "review targets storage owner");
+const reportDir = "/api/v1/environments/env_demo/files/.scratch/report/evidence/";
+await page.route("**" + reportDir + "*.png", route => route.fulfill({
+  contentType: "image/png",
+  body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64"),
+}));
+await page.evaluate(() => {
+  history.replaceState(null, "", "/projects/project/threads/thread");
+  window.openReport();
+});
+await page.locator(".md-doc table a img").first().waitFor({ timeout: 3000 });
+const images = await page.locator(".md-doc table a img").evaluateAll(async nodes =>
+  Promise.all(nodes.map(async img => {
+    await img.decode().catch(() => {});
+    return [img.naturalWidth, img.src, img.closest("a").href];
+  })));
+check(images.length === 2 && images.every(([width, src, href], i) =>
+  width === 1 && src === href && src === new URL(reportDir + ["a.png", "b.png"][i], url).href),
+  "both linked pictures load and open from the report directory");
 await browser.close();
 server.close();
 if (failed) {
