@@ -470,6 +470,30 @@ function downloadMarkdown(path: string, content: string) {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
+type PreviewImage = { src: string; alt: string; ratio: number };
+
+function ImagePreview({ image, onClose }: { image: PreviewImage; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+
+  return (
+    <dialog
+      ref={dialog}
+      className="annotate-image-preview"
+      aria-label="Image preview"
+      onClose={onClose}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) event.currentTarget.close();
+      }}
+    >
+      <img src={image.src} alt={image.alt} style={{ width: `min(94vw, ${88 * image.ratio}vh)` }} />
+      <button type="button" aria-label="Close preview" onClick={() => dialog.current?.close()}>×</button>
+    </dialog>
+  );
+}
+
 export function AnnotatedMarkdown(props: PluginFileOpenerProps) {
   // Remount for a different document so late RPC responses cannot replace it.
   return <DocumentPanel key={JSON.stringify([props.path, props.source])} {...props} />;
@@ -494,6 +518,7 @@ function DocumentPanel({ path, source }: PluginFileOpenerProps) {
   const [busy, setBusy] = useState(false);
 
   const rootRef = useRef<HTMLDivElement>(null);
+  const [preview, setPreview] = useState<PreviewImage | null>(null);
   const headerRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const docRef = useRef<HTMLDivElement>(null);
@@ -533,6 +558,7 @@ function DocumentPanel({ path, source }: PluginFileOpenerProps) {
     const res = await rpc.call("loadFile", { path, source: sourceMemo });
     if (id !== loadId.current) return;
     if (!res.ok) {
+      setPreview(null);
       if (sourceMemo.kind === "thread-storage") setState(null);
       setError(res.error ?? "Failed to load file");
       return;
@@ -885,6 +911,18 @@ function DocumentPanel({ path, source }: PluginFileOpenerProps) {
     const el = docRef.current;
     if (!el) return;
     const onClick = (e: MouseEvent) => {
+      // A linked thumbnail should stay in BB even when its anchor targets a new tab.
+      const image = e.target;
+      if (image instanceof HTMLImageElement && image.naturalWidth && image.naturalHeight) {
+        e.preventDefault();
+        e.stopPropagation();
+        setPreview({
+          src: image.currentSrc,
+          alt: image.alt,
+          ratio: image.naturalWidth / image.naturalHeight,
+        });
+        return;
+      }
       const target = (e.target as HTMLElement).closest?.(
         "mark.annotation-highlight[data-annotation-id]",
       );
@@ -1111,6 +1149,7 @@ function DocumentPanel({ path, source }: PluginFileOpenerProps) {
 
   return (
     <div className="annotate-root" ref={rootRef}>
+      {preview && content !== undefined && <ImagePreview image={preview} onClose={() => setPreview(null)} />}
       <div className="annotate-header" ref={headerRef}>
         <div className="annotate-file">
           <span className="annotate-filename" title={state?.absolutePath}>

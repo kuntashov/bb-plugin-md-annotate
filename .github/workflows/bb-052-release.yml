@@ -2,7 +2,7 @@ name: Build for BB 0.52.0
 
 on:
   push:
-    branches: [release/bb-0.52.0, release/md-annotate-0.1.5]
+    branches: [release/bb-0.52.0, release/md-annotate-0.1.6]
   workflow_dispatch:
 
 permissions:

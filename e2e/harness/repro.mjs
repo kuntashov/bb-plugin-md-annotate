@@ -651,6 +651,29 @@ const images = await page.locator(".md-doc table a img").evaluateAll(async nodes
 check(images.length === 2 && images.every(([width, src, href], i) =>
   width === 1 && src === href && src === new URL(reportDir + ["a.png", "b.png"][i], url).href),
   "both linked pictures load and open from the report directory");
+const originalUrl = page.url();
+const viewer = page.getByRole("dialog", { name: "Image preview" });
+let popups = 0;
+page.on("popup", () => popups++);
+for (const [alt, dismiss] of [["Before", "escape"], ["Standalone", "button"], ["After", "backdrop"]]) {
+  const thumbnail = page.locator(`.md-doc img[alt="${alt}"]`);
+  await thumbnail.click({ timeout: 3000 });
+  await viewer.waitFor({ timeout: 3000 });
+  const full = viewer.locator("img");
+  await full.evaluate(img => img.decode());
+  check(await full.getAttribute("alt") === alt &&
+    await full.evaluate(img => img.currentSrc) === await thumbnail.evaluate(img => img.currentSrc) &&
+    (await full.boundingBox()).width > (await thumbnail.boundingBox()).width,
+    `enlarge ${alt} in the same window`);
+  if (dismiss === "escape") await page.keyboard.press("Escape");
+  if (dismiss === "button") await viewer.getByRole("button", { name: "Close preview" }).click();
+  if (dismiss === "backdrop") await page.mouse.click(2, 2);
+  await viewer.waitFor({ state: "hidden", timeout: 3000 });
+  check(page.url() === originalUrl && popups === 0 && await thumbnail.isVisible(),
+    `return to document via ${dismiss} without opening a tab`);
+}
+check(await page.getByText("Ordinary link").getAttribute("href") === "https://example.com/",
+  "text link keeps its destination");
 await browser.close();
 server.close();
 if (failed) {

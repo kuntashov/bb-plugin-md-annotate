@@ -180,7 +180,7 @@ const rpc = {
         return { ok: true, sent: true };
       case "loadFile":
         if (args.source.environmentId === "env_demo") return { ...state(), annotations: [],
-          rawMarkdown: "| Before | After |\n|---|---|\n| [![Before](evidence/a.png)](evidence/a.png) | [![After](evidence/b.png)](evidence/b.png) |" };
+          rawMarkdown: "| Before | After |\n|---|---|\n| [![Before](evidence/a.png)](evidence/a.png) | [![After](evidence/b.png)](evidence/b.png) |\n\n![Standalone](evidence/c.png)\n\n[Ordinary link](https://example.com/)" };
         if (args.source.kind === "thread-storage") {
           const owner = args.source.threadId;
           return { ...state(), fileKey: owner, rawMarkdown: "# Document " + owner };
